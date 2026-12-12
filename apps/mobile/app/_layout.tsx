@@ -733,7 +733,14 @@ function LayoutContent() {
   );
 }
 
+let i18nBootstrapped = false;
 export default function Layout() {
+  // Force lib/i18n evaluation (activates "en") before I18nProvider renders;
+  // it returns null until a locale is active, which blanked the whole app.
+  if (!i18nBootstrapped) {
+    i18nBootstrapped = true;
+    void bootstrapI18n().catch(() => undefined);
+  }
   return (
     <I18nProvider i18n={i18n}>
       <AppErrorBoundary>
