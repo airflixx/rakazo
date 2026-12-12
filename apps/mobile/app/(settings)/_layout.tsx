@@ -105,6 +105,7 @@ export default function SettingsLayout() {
       />
       <Stack.Screen name="this-phone" options={glassHeaderOptions(t`This phone`)} />
       <Stack.Screen name="models" options={glassHeaderOptions(t`Models`)} />
+      <Stack.Screen name="local-api-key" options={glassHeaderOptions(t`Local API key`)} />
       <Stack.Screen name="voice" options={glassHeaderOptions(t`Voice`)} />
       <Stack.Screen name="wallet" options={glassHeaderOptions(t`Wallet`)} />
       <Stack.Screen name="spending-limit" options={glassHeaderOptions(t`Spending limit`)} />
