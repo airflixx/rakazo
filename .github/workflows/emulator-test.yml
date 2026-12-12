@@ -46,11 +46,7 @@ jobs:
           script: |
             adb install -r apps/mobile/android/app/build/outputs/apk/release/app-release.apk
             adb logcat -c
-            for i in 1 2 3 4 5; do
-              adb shell am start -n com.tezzagent.app/.MainActivity || true
-              sleep 5
-              if adb shell pidof com.tezzagent.app; then break; fi
-            done
+            for i in 1 2 3 4 5; do adb shell am start -n com.tezzagent.app/.MainActivity; sleep 5; adb shell pidof com.tezzagent.app && break; done
             sleep 45
             adb exec-out screencap -p > screenshot-45s.png
             adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' > activity.txt || true
