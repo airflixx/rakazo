@@ -22,7 +22,6 @@ import type { ComponentProps } from "react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { BOT_TEMPLATES_SYMBOL } from "../../components/bots/bot-template-icon";
 import { useAccountSwitching } from "../../components/inbox/account-switching";
 import { OrganizationRowMenu } from "../../components/inbox/organization-menu";
 import { ServerRowMenu } from "../../components/inbox/server-menu";
@@ -356,11 +355,6 @@ export default function Account() {
       icon: { ios: "scroll", android: "document-text-outline" },
     },
     {
-      title: t`Bot templates`,
-      href: "/bot-templates",
-      icon: BOT_TEMPLATES_SYMBOL,
-    },
-    {
       title: t`Artifacts`,
       href: "/artifacts",
       icon: { ios: "folder", android: "folder-outline" },
@@ -445,6 +439,11 @@ export default function Account() {
               title: t`General`,
               href: "/general",
               icon: { ios: "gearshape", android: "settings-outline" },
+            } as const,
+            {
+              title: t`Local API key`,
+              href: "/local-api-key",
+              icon: { ios: "key", android: "key-outline" },
             } as const,
             {
               title: t`Models`,
