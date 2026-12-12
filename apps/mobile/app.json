@@ -1,10 +1,9 @@
 {
   "expo": {
     "name": "Rakazo",
-    "slug": "rakazo",
-    "owner": "inbox-zero",
-    "scheme": "rakazo",
-    "version": "1.0.26",
+    "slug": "tezzagent",
+    "scheme": "tezzagent",
+    "version": "1.0.28",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
@@ -73,7 +72,7 @@
         {
           "ios": {
             "enabled": true,
-            "appGroupId": "group.com.rakazo.app",
+            "appGroupId": "group.com.tezzagent.app",
             "activationRule": {
               "supportsText": true,
               "supportsWebUrlWithMaxCount": 1,
@@ -135,7 +134,7 @@
       "zh-Hant": "./locales/zh-Hant.json"
     },
     "ios": {
-      "bundleIdentifier": "com.rakazo.app",
+      "bundleIdentifier": "com.tezzagent.app",
       "buildNumber": "1",
       "supportsTablet": true,
       "icon": "../../packages/ui-tokens/assets/Rakazo.icon",
@@ -149,8 +148,14 @@
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         },
-        "UIBackgroundModes": ["voip", "audio", "remote-notification"],
-        "NSUserActivityTypes": ["INSendMessageIntent"]
+        "UIBackgroundModes": [
+          "voip",
+          "audio",
+          "remote-notification"
+        ],
+        "NSUserActivityTypes": [
+          "INSendMessageIntent"
+        ]
       },
       "entitlements": {
         "com.apple.developer.usernotifications.time-sensitive": true,
@@ -158,8 +163,10 @@
       }
     },
     "android": {
-      "blockedPermissions": ["android.permission.READ_MEDIA_VISUAL_USER_SELECTED"],
-      "package": "com.rakazo.app",
+      "blockedPermissions": [
+        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+      ],
+      "package": "com.tezzagent.app",
       "versionCode": 10,
       "softwareKeyboardLayoutMode": "resize",
       "icon": "./assets/icon.png",
@@ -174,56 +181,13 @@
     },
     "extra": {
       "router": {},
-      "supportsRTL": true,
-      "eas": {
-        "projectId": "07f7eb04-45e3-47fe-9374-99a2f991131e",
-        "build": {
-          "experimental": {
-            "ios": {
-              "appExtensions": [
-                {
-                  "targetName": "RakazoWatch",
-                  "bundleIdentifier": "com.rakazo.app.watchkitapp",
-                  "entitlements": {
-                    "com.apple.security.application-groups": ["group.com.rakazo.app"]
-                  }
-                },
-                {
-                  "targetName": "RakazoWatchComplications",
-                  "bundleIdentifier": "com.rakazo.app.watchkitapp.complications",
-                  "entitlements": {
-                    "com.apple.security.application-groups": ["group.com.rakazo.app"]
-                  }
-                },
-                {
-                  "targetName": "RakazoWidgets",
-                  "bundleIdentifier": "com.rakazo.app.widgets"
-                },
-                {
-                  "targetName": "expo-sharing-extension",
-                  "bundleIdentifier": "com.rakazo.app.expo-sharing-extension",
-                  "entitlements": {
-                    "com.apple.security.application-groups": ["group.com.rakazo.app"]
-                  }
-                },
-                {
-                  "targetName": "AgentNotifications",
-                  "bundleIdentifier": "com.rakazo.app.notifications",
-                  "entitlements": {
-                    "com.apple.developer.usernotifications.communication": true
-                  }
-                }
-              ]
-            }
-          }
-        }
-      }
+      "supportsRTL": true
     },
     "runtimeVersion": {
       "policy": "appVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/07f7eb04-45e3-47fe-9374-99a2f991131e"
+      "enabled": false
     }
   }
 }
