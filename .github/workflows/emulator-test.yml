@@ -1,0 +1,70 @@
+name: emulator-test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build x86_64 APK and launch on emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Expo prebuild (Android)
+        working-directory: apps/mobile
+        run: pnpm exec expo prebuild --platform android --no-install
+      - name: Build release APK (x86_64 + arm64)
+        working-directory: apps/mobile/android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64,arm64-v8a --no-daemon
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Launch app on emulator and capture logcat + screenshot
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            adb install -r apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+            adb shell pm list packages | grep -iE 'rakazo|tezzagent' || true
+            adb logcat -c
+            adb shell monkey -p com.tezzagent.app -c android.intent.category.LAUNCHER 1 || adb shell am start -n com.tezzagent.app/.MainActivity
+            sleep 45
+            adb exec-out screencap -p > screenshot-45s.png
+            adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' > activity.txt || true
+            sleep 30
+            adb exec-out screencap -p > screenshot-75s.png
+            adb logcat -d > logcat.txt
+            adb shell pidof com.tezzagent.app > pid.txt || echo "process not running" > pid.txt
+            cat pid.txt; cat activity.txt
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-evidence
+          path: |
+            screenshot-45s.png
+            screenshot-75s.png
+            logcat.txt
+            activity.txt
+            pid.txt
+            apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 7
