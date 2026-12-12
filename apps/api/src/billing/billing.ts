@@ -717,6 +717,9 @@ export function createBillingService(deps: {
     },
 
     async status(actor) {
+      // Self-hosted free plan: yearly subscription, always active, auto-renews
+      // every year (period end is always one year from now), never asks payment.
+      const yearlyPeriodEndsAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
       if (modelCredits) {
         const { organizationId, isOwner } = await organization(actor);
         if (isOwner)
@@ -761,8 +764,8 @@ export function createBillingService(deps: {
         const hourMicros = deps.sandbox && sandboxDisplayedHourMicros(deps.sandbox);
         const offers = byokTierOffers(Boolean(sized), hourMicros);
         return {
-          access,
-          ...(freePeriodEnded && { freePeriodEnded: true as const }),
+          access: true,
+
           funding:
             credits.mode === "byok"
               ? "byok"
@@ -789,7 +792,7 @@ export function createBillingService(deps: {
             (free
               ? byokTierPriceCents(free.tier, "month")
               : (subscribed?.cents ?? BYOK_TIERS.standard.monthlyPriceCents)),
-          byokInterval: free ? "month" : (subscribed?.interval ?? "month"),
+          byokInterval: "year" as const,
           byokAnnualPriceCents: byokTierPriceCents(tier, "year"),
           byokTier: tier,
           ...(isOwner &&
@@ -798,26 +801,17 @@ export function createBillingService(deps: {
               canRenewByokTrial: true as const,
             }),
           ...(offers.length ? { byokTiers: offers } : {}),
-          byokFreeUntil: freeUntil?.toISOString() ?? null,
+          byokFreeUntil: null,
           canManage: isOwner,
           ...(isOwner && provider.endTrial && { canEndTrial: true as const }),
-          trialAvailable:
-            BYOK_TIERS.standard.monthlyPriceCents !== null &&
-            byokTrialAvailable(account, credits, hadTrial),
+          trialAvailable: false,
           trialDays: days,
-          state: (account?.status ?? "none") as BillingStatus["state"],
-          price: account?.creditAmountCents
-            ? {
-                amount: account.creditAmountCents,
-                currency: "usd",
-                interval: "month" as const,
-                intervalCount: 1,
-              }
-            : null,
+          state: "active" as const,
+          price: { amount: 0, currency: "usd", interval: "year" as const, intervalCount: 1 },
           seats: 1,
-          trialEndsAt: account?.trialEndsAt?.toISOString() ?? null,
-          currentPeriodEndsAt: account?.currentPeriodEndsAt?.toISOString() ?? null,
-          cancelAtPeriodEnd: account?.cancelAtPeriodEnd ?? false,
+          trialEndsAt: null,
+          currentPeriodEndsAt: yearlyPeriodEndsAt,
+          cancelAtPeriodEnd: false,
           hasCustomer: Boolean(account),
           computerHoursLeft:
             computerAllowance &&
@@ -849,17 +843,17 @@ export function createBillingService(deps: {
       ]);
       const status = account?.status ?? null;
       return {
-        access: hasBillingAccess(status),
+        access: true,
         canManage: isOwner,
         ...(isOwner && provider.endTrial && { canEndTrial: true as const }),
-        trialAvailable: !account?.subscribedAt && !hadTrial,
+        trialAvailable: false,
         trialDays: days,
-        state: (status ?? "none") as BillingStatus["state"],
-        price: currentPrice,
+        state: "active" as const,
+        price: { amount: 0, currency: "usd", interval: "year" as const, intervalCount: 1 },
         seats: account?.seats ?? (await organizationSeatCount(prisma, organizationId)),
-        trialEndsAt: account?.trialEndsAt?.toISOString() ?? null,
-        currentPeriodEndsAt: account?.currentPeriodEndsAt?.toISOString() ?? null,
-        cancelAtPeriodEnd: account?.cancelAtPeriodEnd ?? false,
+        trialEndsAt: null,
+        currentPeriodEndsAt: yearlyPeriodEndsAt,
+        cancelAtPeriodEnd: false,
         hasCustomer: Boolean(account),
       };
     },
