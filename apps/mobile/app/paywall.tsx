@@ -61,7 +61,6 @@ import { confirmUnsentSendLoss } from "../lib/thread/send/unsent-send-warning";
 type Amount = (typeof MODEL_CREDIT_AMOUNTS)[number];
 type SymbolName = ComponentProps<typeof NativeSymbol>["android"];
 
-const TERMS_URL = "https://rakazo.com/terms/";
 
 // Bots carry the app's only colour, so the paywall's colour is a small crew of them.
 const CREW = [
@@ -126,13 +125,6 @@ export default function Paywall() {
     // Changing plans from Billing starts on the plan the organization is not on yet.
     if (!planPicked.current) {
       planPicked.current = true;
-      if (
-        dismissible &&
-        currentPlan(status) === "byok" &&
-        !status.byokFreeUntil &&
-        status.creditPurchasesEnabled !== false
-      )
-        setPlan("credits");
     }
     // Only the required paywall gives way once access lands (e.g. a Safari checkout);
     // from Billing, an organization that already has access is here to change plans.
@@ -435,13 +427,13 @@ export default function Paywall() {
           {status.freePeriodEnded ? (
             <>
               <Text style={[styles.lead, { color: tokens.mutedForeground }]}>
-                {t`Thanks for being an early user. Running Rakazo in the cloud has real costs, so it's now paid. It's still free if you self-host.`}
+                {t`Thanks for being an early user. Rakazo is free. Bring your own AI key, or self-host your own server — no subscription needed.`}
               </Text>
               <LegalLink label={t`Self-hosting guide`} url={SELF_HOST_URL} />
             </>
           ) : !dismissible && monthlyPrice ? (
             <Text style={[styles.lead, { color: tokens.mutedForeground }]}>
-              {t`A subscription is required to use Rakazo.`}
+              {t`Add your own AI key to start — no subscription needed.`}
             </Text>
           ) : null}
         </View>
@@ -471,7 +463,7 @@ export default function Paywall() {
           <PlanCard
             selected={plan === "byok"}
             onPress={() => setPlan("byok")}
-            title={t`Your subscription or API key`}
+            title={t`Your own AI key`}
             price={
               yearly
                 ? t`${ph({ price: usd(yearly) })} / year`
@@ -498,7 +490,7 @@ export default function Paywall() {
                 />
               ) : undefined
             }
-            detail={t`Works with your ChatGPT or Claude plan.`}
+            detail={t`Use your own free Gemini, ChatGPT or Claude key.`}
             badge={
               subscribed === "byok"
                 ? t`Current plan`
@@ -507,53 +499,7 @@ export default function Paywall() {
                   : undefined
             }
           />
-          {status.creditPurchasesEnabled === false ? null : (
-            <PlanCard
-              selected={plan === "credits"}
-              onPress={() => setPlan("credits")}
-              title={t`AI included`}
-              badge={subscribed === "credits" ? t`Current plan` : undefined}
-              price={{
-                label: t`${ph({ price: creditPrice })} / month`,
-                control: (
-                  <MenuView
-                    actions={MODEL_CREDIT_AMOUNTS.map((value) => {
-                      const usage = planUsageLabel(value, dateLocale);
-                      return {
-                        id: String(value),
-                        title: usage
-                          ? t`${ph({ price: usd(value) })} / month, ${ph({ usage })}`
-                          : t`${ph({ price: usd(value) })} / month`,
-                        state: amount === value ? ("on" as const) : ("off" as const),
-                      };
-                    })}
-                    onPressAction={({ nativeEvent }) => {
-                      setAmount(ModelCreditAmountSchema.parse(Number(nativeEvent.event)));
-                      setPlan("credits");
-                    }}
-                  >
-                    <View
-                      accessible
-                      accessibilityRole="button"
-                      accessibilityLabel={t`${ph({ price: creditPrice })} / month`}
-                      style={styles.amount}
-                    >
-                      <Text style={[styles.price, { color: tokens.foreground }]}>
-                        {t`${ph({ price: creditPrice })} / month`}
-                      </Text>
-                      <NativeSymbol
-                        ios="chevron.up.chevron.down"
-                        android="chevron-expand"
-                        size={12}
-                        color={tokens.mutedForeground}
-                      />
-                    </View>
-                  </MenuView>
-                ),
-              }}
-              detail={t`No API key needed. AI usage included.`}
-            />
-          )}
+          {null}
         </View>
         {plan === "byok" && offer === "trial" && ownKeyPrice ? (
           <View style={styles.timeline}>
@@ -607,7 +553,6 @@ export default function Paywall() {
             </Text>
           )}
           <View style={styles.legal}>
-            <LegalLink label={t`Terms`} url={TERMS_URL} />
             <LegalLink label={t`Privacy`} url={AI_PRIVACY_URL} />
           </View>
         </View>
