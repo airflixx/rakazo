@@ -305,6 +305,7 @@ function ChatContentProviders({
 export const unstable_settings = { anchor: "index" };
 
 function LayoutContent() {
+  console.log("BOOT6 LayoutContent render");
   const bottomControlsHeight = useSharedValue(0);
   const threadDockHeight = useSharedValue(0);
   const call = useCallActive();
@@ -438,6 +439,7 @@ function LayoutContent() {
   );
 
   useEffect(() => {
+    console.log("BOOT7 LayoutContent effect");
     markMobileStartupMounted();
     void loadHapticsPreference();
     // Chat-only preferences update subscribers asynchronously and do not need to block the splash.
@@ -764,6 +766,7 @@ function LayoutContent() {
 }
 
 export default function Layout() {
+  console.log("BOOT5 Layout render");
   return (
     <I18nProvider i18n={i18n}>
       <AppErrorBoundary>
