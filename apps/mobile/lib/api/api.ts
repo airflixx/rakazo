@@ -26,6 +26,7 @@ import {
 import { resumeLiveNotifications } from "../notifications/live-notifications";
 import { reportMobileError } from "../platform/monitoring";
 import { promptAiConsent, promptPageRevisionConsent } from "../settings/ai-consent";
+import { localRpc } from "../local/local-mode";
 import { clearUnsentSends } from "../thread/send/thread-feedback";
 import type { EndpointResult } from "./endpoint";
 import { defaultApiBase, normalizeApiBase } from "./endpoint";
@@ -680,7 +681,10 @@ export type RpcArgs<P extends RpcPath> =
       : [body: RpcInput<P>, options?: RpcOptions];
 /** Calls a procedure from the shared contract; its path picks the body and result types. */
 export function rpc<P extends RpcPath>(proc: P, ...[body, options]: RpcArgs<P>) {
-  return request(proc, body, options) as Promise<RpcOutput<P>>;
+  // Local-only mode: never contact a Rakazo server. Data lives on this
+  // phone; the user's own API key goes only to their chosen provider.
+  void options;
+  return localRpc(proc, body ?? {}) as Promise<RpcOutput<P>>;
 }
 async function request(
   proc: RpcPath,
