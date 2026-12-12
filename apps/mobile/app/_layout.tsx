@@ -430,39 +430,17 @@ function LayoutContent() {
   );
 
   useEffect(() => {
+    // Local mode: startup storage/server loads must never block the first
+    // screen (that was the logo-screen hang). Render immediately; load
+    // appearance/language in the background with a hard timeout.
     markMobileStartupMounted();
-    void loadHapticsPreference();
-    // Chat-only preferences update subscribers asynchronously and do not need to block the splash.
-    bestEffort(
-      "load mobile chat startup preferences",
-      Promise.all([
-        trackMobileStartup("streaming", loadResponseStreamingPreference()),
-        trackMobileStartup("images", loadRemoteImagesPreference()),
-        trackMobileStartup("enterToSend", loadComposerEnterToSendPreference()),
-        trackMobileStartup("modelPicker", loadComposerModelPickerPreference()),
-      ]),
-    );
-    void Promise.all([
-      Promise.all([
-        trackMobileStartup("server", loadApiBase()),
-        trackMobileStartup("appearance", loadAppearancePreference()).finally(() =>
-          setAppearanceReady(true),
-        ),
-        trackMobileStartup("inbox", loadInboxWidth()),
-      ]).catch(() => undefined),
-      trackMobileStartup("language", bootstrapI18n()).catch(() => undefined),
-    ])
-      .then(() => {
-        // The native poller stores the locale its notification copy uses, so the
-        // restart waits for the language to load rather than saving the default.
-        // Notification restoration must not keep the native splash visible.
-        void loadSessionToken()
-          .then((token) =>
-            resumeLiveNotifications(currentApiBase(), token, selectedSpaceId() ?? ""),
-          )
-          .catch(() => undefined);
-      })
-      .finally(() => setReady(true));
+    setAppearanceReady(true);
+    setReady(true);
+    const timeout = <T,>(p: Promise<T>) =>
+      Promise.race([p, new Promise<undefined>((r) => setTimeout(() => r(undefined), 3000))]);
+    void timeout(loadAppearancePreference()).catch(() => undefined);
+    void timeout(bootstrapI18n()).catch(() => undefined);
+    void timeout(loadInboxWidth()).catch(() => undefined);
   }, []);
 
   return (
