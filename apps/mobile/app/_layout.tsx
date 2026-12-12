@@ -765,15 +765,28 @@ function LayoutContent() {
   );
 }
 
+function Probe({ name, children }: { name: string; children: ReactNode }) {
+  console.log("PROBE " + name);
+  return <>{children}</>;
+}
+
 export default function Layout() {
   console.log("BOOT5 Layout render");
   return (
-    <I18nProvider i18n={i18n}>
-      <AppErrorBoundary>
-        <QueryClientProvider client={queryClient}>
-          <LayoutContent />
-        </QueryClientProvider>
-      </AppErrorBoundary>
-    </I18nProvider>
+    <Probe name="before-i18n">
+      <I18nProvider i18n={i18n}>
+        <Probe name="after-i18n">
+          <AppErrorBoundary>
+            <Probe name="after-boundary">
+              <QueryClientProvider client={queryClient}>
+                <Probe name="after-query">
+                  <LayoutContent />
+                </Probe>
+              </QueryClientProvider>
+            </Probe>
+          </AppErrorBoundary>
+        </Probe>
+      </I18nProvider>
+    </Probe>
   );
 }
