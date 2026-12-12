@@ -16,7 +16,8 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 26
+          node-version: 24
+          check-latest: true
           cache: pnpm
       - uses: actions/setup-java@v4
         with:
