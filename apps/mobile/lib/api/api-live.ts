@@ -23,6 +23,7 @@ import {
 import type { ApiRequestContext } from "./api";
 import { captureApiRequestContext, currentApiBase, httpError, noteServerReachable } from "./api";
 import { fetchServer } from "./server-headers";
+import { onLocalThreadEvent } from "../local/local-mode";
 import { currentSessionGeneration } from "./session";
 
 type ThreadEvent = {
@@ -42,46 +43,27 @@ export async function subscribeThread(
   signal: AbortSignal,
   requestContext?: ApiRequestContext,
 ) {
-  const context = requestContext ?? (await captureApiRequestContext());
-  syncMobileAvatarSession(currentApiBase(), currentSessionGeneration());
-  const activityFeed = beginMobileAvatarFeed(target, cursor);
-  return subscribeRpcEvents(
-    "threads/subscribe",
-    { ...target, cursor },
-    (event) => {
-      const threadId = event.threadId ?? activityFeed.threadId;
-      if (threadId && typeof event.seq === "number" && event.seq > cursor)
-        mobileLogoAvatarActivity.apply(activityFeed.source, {
-          threadId,
-          seq: event.seq,
-          botId: event.botId,
-          runId: event.runId,
-          type: event.type,
-          payload: event.payload ?? {},
-        });
-      onEvent(displayIdentityEvent(event, identityLabels()));
-    },
-    signal,
-    context,
-    () => mobileLogoAvatarActivity.resetSource(activityFeed.source),
-  );
+  // Local-only: events come from this phone, never a server stream.
+  void requestContext;
+  void cursor;
+  const botId = "botId" in target ? target.botId : undefined;
+  await new Promise<void>((resolve) => {
+    const off = onLocalThreadEvent((e) => {
+      if (!botId || e.botId === botId) onEvent(e);
+    });
+    if (signal.aborted) { off(); resolve(); return; }
+    signal.addEventListener("abort", () => { off(); resolve(); }, { once: true });
+  });
 }
 export async function subscribeIncomingCallEvents(
   onCalls: (calls: IncomingBotCall[]) => void,
   signal: AbortSignal,
 ) {
-  const context = await captureApiRequestContext(null);
-  return subscribeRpcEvents(
-    "notifications/subscribeCalls",
-    {},
-    (event) => {
-      if (event.type !== "incoming.calls") return;
-      const calls = IncomingBotCallSchema.array().safeParse(event.payload?.calls);
-      if (calls.success) onCalls(calls.data);
-    },
-    signal,
-    context,
-  );
+  void onCalls;
+  await new Promise<void>((resolve) => {
+    if (signal.aborted) return resolve();
+    signal.addEventListener("abort", () => resolve(), { once: true });
+  });
 }
 /**
  * Calls `onSignal` for each roster signal, `onSpaceChange` for each Space change signal and
@@ -94,19 +76,13 @@ export async function subscribeRosterSignals(
   onSpaceChange: (kind: SpaceChangeKind) => void = () => {},
   onOrganizationsChange: () => void = () => {},
 ) {
-  const context = await captureApiRequestContext();
-  return subscribeRpcEvents(
-    "notifications/subscribe",
-    {},
-    (event) => {
-      if (event.type === "roster") onSignal();
-      if (event.type === "organizations") onOrganizationsChange();
-      const kind = SpaceChangeKind.safeParse(event.type);
-      if (kind.success) onSpaceChange(kind.data);
-    },
-    signal,
-    context,
-  );
+  void onSpaceChange;
+  void onOrganizationsChange;
+  onSignal();
+  await new Promise<void>((resolve) => {
+    if (signal.aborted) return resolve();
+    signal.addEventListener("abort", () => resolve(), { once: true });
+  });
 }
 /** A page's question to its bot: the text of the bot's reply, or null when there is none. */
 export async function askPage(
@@ -114,20 +90,8 @@ export async function askPage(
   text: string,
   signal: AbortSignal,
 ): Promise<string | null> {
-  const context = await captureApiRequestContext();
-  let answer: string | null = null;
-  await subscribeRpcEvents<PageAskEvent>(
-    "pages/ask",
-    { pageId, text, clientNonce: newClientId() },
-    (event) => {
-      if (event.kind === "answer") answer = event.text;
-    },
-    signal,
-    context,
-    undefined,
-    (json) => PageAskEventSchema.safeParse(json).data ?? null,
-  );
-  return answer;
+  void pageId; void text; void signal;
+  return null;
 }
 /**
  * The server's signals for one live source of a page, as this viewer: a content-free tick at the
@@ -138,40 +102,8 @@ export async function* pageSourceTicks(
   sourceId: string,
   signal: AbortSignal,
 ): AsyncGenerator<PageSourceTick> {
-  const context = await captureApiRequestContext();
-  const queue: PageSourceTick[] = [];
-  let wake: (() => void) | undefined;
-  let ended = false;
-  let failure: unknown;
-  void subscribeRpcEvents<PageSourceTick>(
-    "pages/followSource",
-    { pageId: page.id, version: page.version, sourceId },
-    (tick) => {
-      queue.push(tick);
-      wake?.();
-    },
-    signal,
-    context,
-    undefined,
-    (json) => PageSourceTickSchema.safeParse(json).data ?? null,
-  )
-    .catch((error: unknown) => {
-      failure = error;
-    })
-    .finally(() => {
-      ended = true;
-      wake?.();
-    });
-  for (;;) {
-    const tick = queue.shift();
-    if (tick) yield tick;
-    else if (ended) break;
-    else
-      await new Promise<void>((resolve) => {
-        wake = resolve;
-      });
-  }
-  if (failure !== undefined) throw failure;
+  void page; void sourceId; void signal;
+  return;
 }
 // Heartbeats prove liveness only; forwarding one would advance the caller's cursor.
 const threadEventFrame = (json: ThreadEvent) =>
