@@ -10,9 +10,13 @@ import { loadCollapsedSections, saveCollapsedSections } from "./collapsed-sectio
 export function useCollapsedSections(userId: string | undefined) {
   const [collapsedSections, setCollapsedSections] = useState<CollapsedSections | null>(null);
   useEffect(() => {
-    void loadCollapsedSections().then((stored) =>
-      setCollapsedSections(stored ?? { keys: new Set() }),
-    );
+    // Timeout + catch so a hung storage read never blocks the first screen.
+    void Promise.race([
+      loadCollapsedSections(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
+    ])
+      .then((stored) => setCollapsedSections(stored ?? { keys: new Set() }))
+      .catch(() => setCollapsedSections({ keys: new Set() }));
   }, []);
   const collapsed = useMemo(
     () =>
