@@ -45,17 +45,19 @@ jobs:
           profile: pixel_6
           script: |
             adb install -r apps/mobile/android/app/build/outputs/apk/release/app-release.apk
-            adb shell pm list packages | grep -iE 'rakazo|tezzagent' || true
             adb logcat -c
-            adb shell monkey -p com.tezzagent.app -c android.intent.category.LAUNCHER 1 || adb shell am start -n com.tezzagent.app/.MainActivity
+            adb shell monkey -p com.tezzagent.app -c android.intent.category.LAUNCHER 1
             sleep 45
             adb exec-out screencap -p > screenshot-45s.png
             adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' > activity.txt || true
-            sleep 30
+            adb shell pidof com.tezzagent.app > pid.txt || echo "process not running" > pid.txt
+            PID=$(cat pid.txt); echo "PID=$PID"
+            adb shell dumpsys cpuinfo | head -20 > cpu.txt || true
+            adb shell kill -3 $PID || true
+            sleep 10
             adb exec-out screencap -p > screenshot-75s.png
             adb logcat -d > logcat.txt
-            adb shell pidof com.tezzagent.app > pid.txt || echo "process not running" > pid.txt
-            cat pid.txt; cat activity.txt
+            cat pid.txt; cat activity.txt; grep -E 'BOOT|ReactNativeJS' logcat.txt | head -30
       - name: Upload test evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -67,5 +69,6 @@ jobs:
             logcat.txt
             activity.txt
             pid.txt
+            cpu.txt
             apps/mobile/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 7
