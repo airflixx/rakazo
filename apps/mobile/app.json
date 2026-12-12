@@ -3,7 +3,7 @@
     "name": "Rakazo",
     "slug": "tezzagent",
     "scheme": "tezzagent",
-    "version": "1.0.29",
+    "version": "1.0.30",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
@@ -167,7 +167,7 @@
         "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
       ],
       "package": "com.tezzagent.app",
-      "versionCode": 13,
+      "versionCode": 14,
       "softwareKeyboardLayoutMode": "resize",
       "icon": "./assets/icon.png",
       "adaptiveIcon": {
