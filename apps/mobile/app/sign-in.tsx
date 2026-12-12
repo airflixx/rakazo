@@ -112,11 +112,20 @@ export default function SignIn() {
   // A switch on the Server screen can bring back a session kept for the server chosen.
   useEffect(() => {
     let active = true;
-    void settledSessionToken().then((token) => {
-      if (!active) return;
-      setHasSession(Boolean(token));
-      setReady(true);
-    });
+    // Timeout + catch: render the sign-in screen even if the session storage
+    // read hangs or fails, instead of spinning forever.
+    void Promise.race([
+      settledSessionToken(),
+      new Promise<string>((resolve) => setTimeout(() => resolve(""), 4000)),
+    ])
+      .then((token) => {
+        if (!active) return;
+        setHasSession(Boolean(token));
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setReady(true);
+      });
     return () => {
       active = false;
     };
@@ -430,11 +439,17 @@ export default function SignIn() {
                     {capabilityError ? (
                       <View accessibilityRole="alert">
                         <Text style={{ color: tokens.destructive }}>
-                          {t`Could not load sign-in options`}
+                          {t`Could not reach the server. Rakazo needs a server to work — enter your server address, or check your connection and retry.`}
                         </Text>
+                        <NativeActionButton
+                          label={t`Set up server`}
+                          onPress={() => router.push("/server")}
+                          style={{ marginTop: 12 }}
+                        />
                         <NativeActionButton
                           label={t`Retry`}
                           onPress={() => dispatch({ type: "retry" })}
+                          style={{ marginTop: 8 }}
                         />
                       </View>
                     ) : !reset ? (
