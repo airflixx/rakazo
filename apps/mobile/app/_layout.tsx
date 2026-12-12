@@ -308,7 +308,6 @@ function ChatContentProviders({
 export const unstable_settings = { anchor: "index" };
 
 function LayoutContent() {
-  console.log("PROBE LayoutContent start");
   const bottomControlsHeight = useSharedValue(0);
   const threadDockHeight = useSharedValue(0);
   const call = useCallActive();
@@ -319,7 +318,6 @@ function LayoutContent() {
   const canInvite = Boolean(useReferral());
   const router = useRouter();
   const chatAnimation = split ? "none" : undefined;
-  console.log("PROBE hooks1");
   const [ready, setReady] = useState(false);
   useNavigatorMounted(ready);
   useNotificationResponses(ready);
@@ -445,7 +443,6 @@ function LayoutContent() {
     void timeout(loadInboxWidth()).catch(() => undefined);
   }, []);
 
-  console.log("PROBE LayoutContent return ready=", ready);
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <KeyboardProvider>
@@ -737,7 +734,6 @@ function LayoutContent() {
 }
 
 export default function Layout() {
-  console.log("PROBE Layout start");
   return (
     <I18nProvider i18n={i18n}>
       <AppErrorBoundary>
@@ -748,3 +744,4 @@ export default function Layout() {
     </I18nProvider>
   );
 }
+
