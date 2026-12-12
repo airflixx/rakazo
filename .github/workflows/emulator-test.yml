@@ -53,7 +53,10 @@ jobs:
             adb shell pidof com.tezzagent.app > pid.txt || echo "process not running" > pid.txt
             PID=$(cat pid.txt); echo "PID=$PID"
             adb shell dumpsys cpuinfo | head -20 > cpu.txt || true
+            adb root || true
             adb shell kill -3 $PID || true
+            sleep 5
+            adb shell cat /data/anr/traces.txt > traces.txt || true
             sleep 10
             adb exec-out screencap -p > screenshot-75s.png
             adb logcat -d > logcat.txt
@@ -70,5 +73,6 @@ jobs:
             activity.txt
             pid.txt
             cpu.txt
+            traces.txt
             apps/mobile/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 7
