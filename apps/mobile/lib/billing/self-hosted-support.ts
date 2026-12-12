@@ -4,12 +4,8 @@ import * as SecureStore from "expo-secure-store";
 import { Alert } from "react-native";
 import { currentApiBase } from "../api/api";
 import { usesCustomApiBase } from "../api/endpoint";
-import { openExternalUrl } from "../platform/open-url";
 
 const ASKED_KEY = "rakazo.self-hosted-support-asked";
-// Redirects on the website, so the payment pages can change without an app release.
-const SUPPORTER_URL = "https://rakazo.com/supporter";
-const PRIORITY_SUPPORT_URL = "https://rakazo.com/priority-support";
 
 let asked = false;
 
@@ -18,18 +14,10 @@ export function selfHosted(): boolean {
 }
 
 export function showSelfHostedSupport(): void {
-  Alert.alert(
-    t`Support Rakazo`,
-    t`Rakazo is free to self-host. If you'd like to support it, subscribers can email support@rakazo.com for help.`,
-    [
-      { text: t`Support for $25 / month`, onPress: () => void openExternalUrl(SUPPORTER_URL) },
-      {
-        text: t`Priority support for $100 / month`,
-        onPress: () => void openExternalUrl(PRIORITY_SUPPORT_URL),
-      },
-      { text: t`Not now`, style: "cancel" },
-    ],
-  );
+  // Rakazo is free: no paid support tiers. Keep a one-line free note.
+  Alert.alert(t`Rakazo is free`, t`Rakazo is free to self-host. Bring your own AI key and you're set.`, [
+    { text: t`OK`, style: "cancel" },
+  ]);
 }
 
 /**
