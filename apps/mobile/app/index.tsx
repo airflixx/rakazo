@@ -43,10 +43,6 @@ import { CompactRowsContext, SelectedChatContext } from "../components/inbox/inb
 import { createInboxStyles } from "../components/inbox/inbox-styles";
 import { INBOX_TOOLBAR_ROOM, InboxToolbar } from "../components/inbox/inbox-toolbar";
 import { NativeInboxList } from "../components/inbox/native-inbox-list";
-import {
-  OnboardingChecklist,
-  useOnboardingChecklist,
-} from "../components/inbox/onboarding-checklist";
 import { PickChatPane } from "../components/inbox/pick-chat-pane";
 import { PinnedPagesSection, usePinnedPages } from "../components/inbox/pinned-pages-section";
 import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
@@ -216,10 +212,14 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   const ready = sessionLoaded && collapsedLoaded && activityModeLoaded;
 
   useEffect(() => {
-    void loadActivityMode().then((on) => {
-      setActivityMode(on);
-      setActivityModeLoaded(true);
-    });
+    // Timeout + catch: a hung/failed storage read must not trap the first screen on a spinner.
+    void Promise.race([
+      loadActivityMode(),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 4000)),
+    ])
+      .then((on) => setActivityMode(on))
+      .catch(() => undefined)
+      .finally(() => setActivityModeLoaded(true));
   }, []);
 
   // Only while the inbox is in front and billing access is confirmed, so the passkey offer
@@ -260,13 +260,20 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   }, []);
 
   useEffect(() => {
-    void Promise.all([settledSessionToken(), hasSignedInBefore()]).then(([token, before]) => {
-      // Sessions saved before this mark existed are recorded on their first open.
-      if (token) void rememberSignedIn();
-      setHasSession(Boolean(token));
-      setReturningUser(before);
-      setSessionLoaded(true);
-    });
+    // Timeout + catch: if the session storage read hangs or fails, fall through to
+    // sign-in instead of spinning forever on first launch.
+    void Promise.race([
+      Promise.all([settledSessionToken(), hasSignedInBefore()]),
+      new Promise<[string, boolean]>((resolve) => setTimeout(() => resolve(["", false]), 4000)),
+    ])
+      .then(([token, before]) => {
+        // Sessions saved before this mark existed are recorded on their first open.
+        if (token) void rememberSignedIn();
+        setHasSession(Boolean(token));
+        setReturningUser(before);
+      })
+      .catch(() => undefined)
+      .finally(() => setSessionLoaded(true));
   }, []);
 
   useEffect(() => {
@@ -773,11 +780,6 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     toggleCollapsed,
   });
 
-  const checklist = useOnboardingChecklist({
-    userId,
-    enabled: Boolean(ready && hasSession && !onShareSelect && !creatingFirstBot && billingReady),
-  });
-
   if (!ready) {
     return (
       <View style={[styles.screen, styles.centered]}>
@@ -795,12 +797,8 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   const activityView = !onShareSelect && activityMode && Boolean(userId);
   const showActivity = activityView && !showLoadFailure;
   const showPins = !onShareSelect && !activityView && !showLoadFailure && hasPinnedPages;
-  const showChecklist =
-    !onShareSelect && !activityView && !showLoadFailure && !creatingFirstBot && checklist.visible;
   const rows = activityView || showLoadFailure ? [] : listData;
-  const hasListHeader = Boolean(
-    inlineError || spaceRecoveryId || showActivity || showPins || showChecklist,
-  );
+  const hasListHeader = Boolean(inlineError || spaceRecoveryId || showActivity || showPins);
   const listHeader = (
     <>
       {inlineError ? <Text style={styles.error}>{inlineError}</Text> : null}
@@ -815,21 +813,6 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
         </Pressable>
       ) : null}
       {showPins ? <PinnedPagesSection enabled /> : null}
-      {showChecklist ? (
-        <OnboardingChecklist
-          checklist={checklist}
-          onWriteMessage={() => (visible[0] ? openBot(visible[0]) : newBot())}
-          onOpenIntegrations={() => router.push("/integrations")}
-          onOpenRoutines={() => {
-            const first = visible[0];
-            if (!first) return newBot();
-            void openMobileSpace(first.spaceId, () =>
-              router.push({ pathname: "/routines", params: { botId: first.id, name: first.name } }),
-            );
-          }}
-          onCreateBot={() => newBot()}
-        />
-      ) : null}
       {showActivity ? (
         <ActivitySection
           activity={activity}
@@ -877,9 +860,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
       archivedCount={onShareSelect ? 0 : archivedCount}
     />
   );
-  const refreshInbox = async () => {
-    await Promise.all([refreshBots(), loadActivity(), checklist.refresh()]);
-  };
+  const refreshInbox = async () => void (await Promise.all([refreshBots(), loadActivity()]));
 
   return (
     <View style={styles.screen}>
@@ -911,7 +892,6 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
                     (!onShareSelect && (item.type === "bot" || item.type === "group"))
                   }
                   header={hasListHeader ? listHeader : null}
-                  headerKey={showChecklist ? checklist.layoutKey : undefined}
                   empty={listEmpty}
                   footer={listFooter}
                   sideInsets={inboxInsets}
@@ -944,7 +924,8 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
                     <RefreshControl
                       refreshing={refreshing}
                       onRefresh={() => {
-                        void refreshInbox();
+                        void refreshBots();
+                        void loadActivity();
                       }}
                       tintColor={native.secondaryLabel}
                       colors={[tokens.mutedForeground]}
