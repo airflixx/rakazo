@@ -15,7 +15,7 @@ config.transformer.getTransformOptions = async () => ({
 });
 config.resolver.sourceExts = [...config.resolver.sourceExts, "po"];
 const defaultResolveRequest = config.resolver.resolveRequest;
-const pinned = new Set(["react", "react/jsx-runtime", "react/jsx-dev-runtime", "react-native"]);
+const pinned = new Set(["react", "react/jsx-runtime", "react/jsx-dev-runtime", "react-native", "@lingui/core", "@lingui/react"]);
 
 function resolveFromApp(moduleName) {
   return require.resolve(moduleName, { paths: [projectRoot] });
