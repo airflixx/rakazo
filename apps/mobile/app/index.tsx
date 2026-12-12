@@ -1,401 +1,962 @@
-import { File, Paths } from "expo-file-system";
-import * as SecureStore from "expo-secure-store";
-import { useEffect, useRef, useState } from "react";
+import { t } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
+import { enabledWorkspaceApps } from "@rakazo/contracts";
+import { accountDisplay, chatSnoozed } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import type { Href } from "expo-router";
+import {
+  Redirect,
+  useFocusEffect,
+  useGlobalSearchParams,
+  useIsFocused,
+  usePathname,
+  useRouter,
+} from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { ListViewToken } from "react-native";
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   FlatList,
-  KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
-  ScrollView,
-  StyleSheet,
+  RefreshControl,
   Text,
-  TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BotOrganizeModal } from "../components/inbox/bot-organize-modal";
+import { ActivitySection } from "../components/inbox/inbox-activity";
+import { InboxErrorState } from "../components/inbox/inbox-error-state";
+import { InboxFooter } from "../components/inbox/inbox-footer";
+import { InboxHeader } from "../components/inbox/inbox-header";
+import {
+  InboxListFooter,
+  InboxNewBot,
+  SWIPE_ROWS,
+  useInboxRenderItem,
+} from "../components/inbox/inbox-render-item";
+import { CompactRowsContext, SelectedChatContext } from "../components/inbox/inbox-rows";
+import { createInboxStyles } from "../components/inbox/inbox-styles";
+import { INBOX_TOOLBAR_ROOM, InboxToolbar } from "../components/inbox/inbox-toolbar";
+import { NativeInboxList } from "../components/inbox/native-inbox-list";
+import { PickChatPane } from "../components/inbox/pick-chat-pane";
+import { PinnedPagesSection, usePinnedPages } from "../components/inbox/pinned-pages-section";
+import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
+import { currentApiBase } from "../lib/api/api";
+import { selectSpace } from "../lib/api/api-server";
+import type { MobileBot, MobileGroup } from "../lib/api/mobile-types";
+import { useRosterSignals, useSpaceChanges } from "../lib/api/roster-signals";
+import {
+  currentReadySessionGeneration,
+  currentSessionGeneration,
+  settledSessionToken,
+  subscribeSessionGeneration,
+} from "../lib/api/session";
+import { errorText } from "../lib/api/user-error";
+import { mobileTokens, resolveMobileAppearance } from "../lib/appearance/appearance";
+import { signOut } from "../lib/auth/api-auth";
+import { explicitSignInRoute } from "../lib/auth/auth-routing";
+import { offerPasskeyOnce } from "../lib/auth/passkey";
+import { hasSignedInBefore, rememberSignedIn } from "../lib/auth/returning-user";
+import { isPaywallShown } from "../lib/billing/billing";
+import { offerSelfHostedSupportOnce } from "../lib/billing/self-hosted-support";
+import { AvatarViewportScope, createAvatarViewport } from "../lib/bots/avatar-life";
+import { mobileLogoAvatarActivity } from "../lib/bots/logo-avatar-activity";
+import { useUiLocale } from "../lib/i18n/i18n";
+import { useArchivedCount } from "../lib/inbox/archived/use-archived-count";
+import { chatRpc } from "../lib/inbox/chat-rpc";
+import type { CreateAction } from "../lib/inbox/create-chooser";
+import { onInboxChanged, onOpenChatFromInbox } from "../lib/inbox/inbox-changes";
+import { retainInboxValue } from "../lib/inbox/inbox-retention";
+import type { InboxItem, InboxSpace, PinnedChat } from "../lib/inbox/inbox-spaces";
+import {
+  canDeleteInboxSpace,
+  deleteSpaceTitle,
+  inboxHasNoChats,
+  inboxItemKey,
+  inboxNeedsCreateHint,
+  inboxSignal,
+  removeInboxSpace,
+  retryInboxSpaceFallback,
+  selectInboxSpace,
+  spaceInboxItems,
+} from "../lib/inbox/inbox-spaces";
+import { applyUnreadOverrides, withoutArchiving } from "../lib/inbox/inbox-swipe";
+import { inboxChats, preloadChats } from "../lib/inbox/preload-chats";
+import { loadSavedInbox } from "../lib/inbox/saved-chats";
+import type { OrganizeTarget } from "../lib/inbox/sections/organize-target";
+import { findOrganizeTarget } from "../lib/inbox/sections/organize-target";
+import { useCollapsedSections } from "../lib/inbox/sections/use-collapsed-sections";
+import { useInbox } from "../lib/inbox/use-inbox";
+import { useInboxChatActions } from "../lib/inbox/use-inbox-chat-actions";
+import { useInboxDay } from "../lib/inbox/use-inbox-day";
+import { useInboxHeader } from "../lib/inbox/use-inbox-header";
+import { useSnoozeClock } from "../lib/inbox/use-snooze-clock";
+import { useSpaceActivity } from "../lib/inbox/use-space-activity";
+import { readableGutters } from "../lib/layout/adaptive-layout";
+import { useContentBottomInset } from "../lib/layout/content-bottom-inset";
+import { useTopBarInset } from "../lib/layout/floating-header";
+import { useSplitView } from "../lib/layout/split-view";
+import { hapticImpact, hapticSelection } from "../lib/native/haptics";
+import { native, useThemedStyles } from "../lib/native/native";
+import { iosAtLeast } from "../lib/native/native-controls";
+import { forgetAppBadge, syncInboxAppBadge, unreadChatCount } from "../lib/notifications/app-badge";
+import { registerPushToken } from "../lib/notifications/push";
+import { askForReviewIfDue } from "../lib/platform/store-review";
+import { loadActivityMode, saveActivityMode } from "../lib/preferences/activity-mode";
+import { usePublishSearchInbox } from "../lib/search/use-publish-search-inbox";
+import { organizationSwitchEpoch, subscribeOrganizationSwitch } from "../lib/spaces/organizations";
+import { confirmUnsentSendLoss } from "../lib/thread/send/unsent-send-warning";
 
-// Rakazo local-only mode.
-// - No backend server is contacted. No sign-in.
-// - Agents, chats and settings save in a file in this phone's app storage.
-// - API keys save in the phone's secure store and are sent only to the
-//   provider the user picked (Gemini, or any OpenAI-compatible API).
-// - Server-only features (sandbox computer, routines that run while the app
-//   is closed, mail/calendar sync) are not present here, honestly.
+/** A row counts as on screen as soon as any of it shows. */
+const AVATAR_VIEWABILITY = { itemVisiblePercentThreshold: 1 };
+// A list narrower than this, beside an open chat, uses tighter rows.
+const COMPACT_LIST_WIDTH = 360;
 
-type Provider = "gemini" | "openai-compatible";
-type Msg = { id: string; role: "user" | "assistant"; text: string; at: number };
-type Agent = { id: string; name: string; prompt: string; messages: Msg[] };
-type Settings = { provider: Provider; model: string; baseUrl: string };
-type State = { agents: Agent[]; activeId: string; settings: Settings };
+async function openMobileSpace(spaceId: string | undefined, open: () => void) {
+  if (spaceId && !(await selectSpace(spaceId))) {
+    Alert.alert(t`Could not switch spaces`, t`Try again.`);
+    return;
+  }
+  open();
+}
 
-const DEFAULT_STATE: State = {
-  agents: [
-    {
-      id: "agent-1",
-      name: "Rakazo",
-      prompt:
-        "You are Rakazo, a powerful personal AI agent running on the user's phone. Be helpful, direct and capable. Reply in the user's language.",
-      messages: [],
-    },
-  ],
-  activeId: "agent-1",
-  settings: { provider: "gemini", model: "gemini-2.5-flash", baseUrl: "https://api.openai.com/v1" },
+export default function HomeRoute() {
+  const { split } = useSplitView();
+  return split ? <PickChatPane /> : <HomeSession />;
+}
+
+/** The chat list beside the open chat on a wide window. */
+type InboxPaneProps = {
+  onSelectSpace?: (spaceId: string) => void;
+  onShareSelect?: (bot: MobileBot | SpaceBot) => void;
 };
 
-function stateFile() {
-  return new File(Paths.document, "rakazo-local-state-v1.json");
-}
-function loadState(): State {
-  try {
-    const f = stateFile();
-    if (f.exists) {
-      const parsed = JSON.parse(f.textSync()) as State;
-      if (parsed?.agents?.length) return { ...DEFAULT_STATE, ...parsed };
-    }
-  } catch {}
-  return DEFAULT_STATE;
-}
-function saveState(s: State) {
-  try {
-    const f = stateFile();
-    f.create({ overwrite: true });
-    f.writeSync(JSON.stringify(s));
-  } catch {}
+export function InboxPane({ onSelectSpace, onShareSelect }: InboxPaneProps) {
+  return <HomeSession embedded onSelectSpace={onSelectSpace} onShareSelect={onShareSelect} />;
 }
 
-async function callGemini(key: string, model: string, agent: Agent): Promise<string> {
-  const contents = agent.messages.map((m) => ({
-    role: m.role === "assistant" ? "model" : "user",
-    parts: [{ text: m.text }],
-  }));
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: agent.prompt }] },
-        contents,
-      }),
-    },
+export function HomeSession({
+  embedded = false,
+  onSelectSpace,
+  onShareSelect,
+}: InboxPaneProps & { embedded?: boolean }) {
+  const generation = useSyncExternalStore(subscribeSessionGeneration, currentSessionGeneration);
+  const ready = useSyncExternalStore(subscribeSessionGeneration, currentReadySessionGeneration);
+  const organizationEpoch = useSyncExternalStore(
+    subscribeOrganizationSwitch,
+    organizationSwitchEpoch,
   );
-  const data: any = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error?.message ?? `Gemini error ${res.status}`);
-  const text = data?.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("");
-  if (!text) throw new Error("Gemini returned an empty reply.");
-  return text;
+  return (
+    <Home
+      key={`${generation}:${ready}:${organizationEpoch}`}
+      embedded={embedded}
+      onSelectSpace={onSelectSpace}
+      onShareSelect={onShareSelect}
+    />
+  );
 }
 
-async function callOpenAICompatible(
-  key: string,
-  baseUrl: string,
-  model: string,
-  agent: Agent,
-): Promise<string> {
-  const res = await fetch(`${baseUrl.replace(/\/+$/, "")}/chat/completions`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: "system", content: agent.prompt },
-        ...agent.messages.map((m) => ({ role: m.role, content: m.text })),
-      ],
-    }),
+function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { embedded: boolean }) {
+  const tokens = mobileTokens();
+  const appearance = resolveMobileAppearance();
+  const styles = useThemedStyles(createInboxStyles);
+  const { t } = useLingui();
+  const locale = useUiLocale();
+  const isFocused = useIsFocused();
+  const day = useInboxDay();
+  const spaceActionRef = useRef<{ busy: boolean; recoveryId: string | null }>({
+    busy: false,
+    recoveryId: null,
   });
-  const data: any = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error?.message ?? `API error ${res.status}`);
-  const text = data?.choices?.[0]?.message?.content;
-  if (!text) throw new Error("The API returned an empty reply.");
-  return text;
-}
-
-export default function LocalHome() {
-  const [state, setState] = useState<State>(() => loadState());
-  const [input, setInput] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
-  const [keyInput, setKeyInput] = useState("");
-  const [hasKey, setHasKey] = useState(false);
-  const listRef = useRef<FlatList<Msg>>(null);
-
-  const agent = state.agents.find((a) => a.id === state.activeId) ?? state.agents[0];
+  const {
+    bots,
+    setBots,
+    groups,
+    setGroups,
+    botSections,
+    setBotSections,
+    spaces,
+    setSpaces,
+    me,
+    setMe,
+    error,
+    setError,
+    inboxLoading,
+    loadFailure,
+    refreshing,
+    billingReady,
+    badgeLoad,
+    inboxRequestId,
+    inboxLoaded,
+    creatingFirstBot,
+    loadBots,
+    refreshBots,
+  } = useInbox(spaceActionRef);
+  const [sessionLoaded, setSessionLoaded] = useState(false);
+  const [hasSession, setHasSession] = useState(false);
+  const [returningUser, setReturningUser] = useState(false);
+  const [organizeTarget, setOrganizeTarget] = useState<OrganizeTarget | null>(null);
+  const organizeRequestId = useRef(0);
+  const [activityMode, setActivityMode] = useState(false);
+  const [activityModeLoaded, setActivityModeLoaded] = useState(false);
+  const [spaceBusy, setSpaceBusy] = useState(false);
+  const [spaceRecoveryId, setSpaceRecoveryId] = useState<string | null>(null);
+  const userId = me?.userId;
+  const { collapsed, toggleCollapsed, loaded: collapsedLoaded } = useCollapsedSections(userId);
+  // Collapsed sections and the view load before the inbox first renders, so neither jumps on launch.
+  const ready = sessionLoaded && collapsedLoaded && activityModeLoaded;
 
   useEffect(() => {
-    saveState(state);
-  }, [state]);
+    void loadActivityMode().then((on) => {
+      setActivityMode(on);
+      setActivityModeLoaded(true);
+    });
+  }, []);
+
+  // Only while the inbox is in front and billing access is confirmed, so the passkey offer
+  // never pops over the paywall during signup.
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId || !billingReady || isPaywallShown()) return;
+      let active = true;
+      // One prompt per visit: the passkey offer, then the support offer, then the store rating.
+      void bestEffort(
+        "inbox prompts",
+        (async () => {
+          if (await offerPasskeyOnce(userId, () => active && !isPaywallShown())) return;
+          if (await offerSelfHostedSupportOnce(() => active && !isPaywallShown())) return;
+          await askForReviewIfDue(() => active && !isPaywallShown());
+        })(),
+      );
+      return () => {
+        active = false;
+      };
+    }, [userId, billingReady]),
+  );
+
+  const toggleActivityMode = useCallback(() => {
+    hapticSelection();
+    setActivityMode((on) => {
+      const next = !on;
+      void saveActivityMode(next);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
-    void SecureStore.getItemAsync(`rakazo-key-${state.settings.provider}`).then((k) =>
-      setHasKey(!!k),
-    );
-  }, [state.settings.provider, showSettings]);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") forgetAppBadge();
+    });
+    return () => subscription.remove();
+  }, []);
 
-  const patch = (fn: (s: State) => State) => setState((s) => fn(s));
+  useEffect(() => {
+    // Local mode: no sign-in, no server session. The inbox is this phone's.
+    setHasSession(true);
+    setReturningUser(true);
+    setSessionLoaded(true);
+  }, []);
 
-  async function send() {
-    const text = input.trim();
-    if (!text || busy) return;
-    const key = await SecureStore.getItemAsync(`rakazo-key-${state.settings.provider}`);
-    if (!key) {
-      Alert.alert("API key needed", "Add your own API key in Settings first, then send.");
-      setShowSettings(true);
-      return;
-    }
-    setInput("");
-    const userMsg: Msg = { id: `${Date.now()}`, role: "user", text, at: Date.now() };
-    const withUser: Agent = { ...agent, messages: [...agent.messages, userMsg] };
-    patch((s) => ({ ...s, agents: s.agents.map((a) => (a.id === agent.id ? withUser : a)) }));
-    setBusy(true);
-    try {
-      const reply =
-        state.settings.provider === "gemini"
-          ? await callGemini(key, state.settings.model, withUser)
-          : await callOpenAICompatible(key, state.settings.baseUrl, state.settings.model, withUser);
-      const botMsg: Msg = { id: `${Date.now()}-r`, role: "assistant", text: reply, at: Date.now() };
-      patch((s) => ({
-        ...s,
-        agents: s.agents.map((a) =>
-          a.id === agent.id ? { ...a, messages: [...a.messages, botMsg] } : a,
-        ),
-      }));
-    } catch (e: any) {
-      Alert.alert("Could not get a reply", String(e?.message ?? e));
-    } finally {
-      setBusy(false);
-    }
-  }
+  useEffect(() => {
+    if (!hasSession || onShareSelect) return;
+    // local mode: no push registration
+  }, [hasSession, onShareSelect]);
 
-  function newAgent() {
-    const id = `agent-${Date.now()}`;
-    patch((s) => ({
-      ...s,
-      activeId: id,
-      agents: [
-        ...s.agents,
-        { id, name: `Agent ${s.agents.length + 1}`, prompt: DEFAULT_STATE.agents[0].prompt, messages: [] },
-      ],
+  // Show the inbox saved on this device until the first live load replaces it.
+  useEffect(() => {
+    if (!hasSession) return;
+    let cancelled = false;
+    void loadSavedInbox().then((saved) => {
+      if (cancelled || !saved || inboxLoaded.current) return;
+      setBots(saved.bots);
+      setBotSections(saved.botSections);
+      setGroups(saved.groups);
+      setSpaces(saved.spaces);
+      setMe(saved.me);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasSession]);
+
+  // The embedded pane is visible beside the chat, so it keeps following changes even when
+  // the chat route owns focus.
+  const inboxShown = hasSession && (embedded || isFocused);
+  useRosterSignals(loadBots, inboxShown);
+  useEffect(() => { if (hasSession) void loadBots(); }, [hasSession, loadBots]);
+  useSpaceChanges("preferences", loadBots, inboxShown, { onForeground: false });
+  useEffect(() => onInboxChanged(() => void refreshBots().catch(() => undefined)), [refreshBots]);
+
+  const archivedCount = useArchivedCount(me?.spaceId, hasSession);
+  const hasPinnedPages = usePinnedPages(hasSession && !onShareSelect).length > 0;
+  const {
+    unreadOverrides,
+    archiving,
+    updateChat,
+    botAction,
+    groupAction,
+    createSection,
+    renameSection,
+    organizeFromMenu,
+    editSectionFromMenu,
+    deleteSection,
+    promptCreateSection,
+    promptRenameSection,
+    snoozeChat,
+  } = useInboxChatActions({
+    confirmationActive: inboxShown,
+    loadBots,
+    setBots,
+    setGroups,
+    setSpaces,
+  });
+
+  const { activity, activityStatus, clearActivity, activityRequestId, loadActivity } =
+    useSpaceActivity({
+      hasSession,
+      activityMode,
+      inSight: embedded || isFocused,
+      spaceActionRef,
+    });
+
+  const visible = useMemo(
+    () => withoutArchiving("bot", applyUnreadOverrides("bot", bots, unreadOverrides), archiving),
+    [bots, unreadOverrides, archiving],
+  );
+  const visibleGroups = useMemo(
+    () =>
+      withoutArchiving("group", applyUnreadOverrides("group", groups, unreadOverrides), archiving),
+    [groups, unreadOverrides, archiving],
+  );
+  const shownSpaces = useMemo(
+    () =>
+      archiving.size === 0
+        ? spaces
+        : spaces.map((space) => ({
+            ...space,
+            bots: withoutArchiving("bot", space.bots, archiving),
+            groups: withoutArchiving("group", space.groups, archiving),
+          })),
+    [spaces, archiving],
+  );
+  const inboxSpaces = useMemo(
+    () =>
+      shownSpaces.length > 0
+        ? shownSpaces.map((space) =>
+            space.id === me?.spaceId
+              ? { ...space, bots: visible, groups: visibleGroups, botSections }
+              : space,
+          )
+        : me
+          ? [
+              {
+                id: me.spaceId,
+                name: t`Personal`,
+                isDefault: true,
+                hasContent: true,
+                bots: visible,
+                groups: visibleGroups,
+                botSections,
+              },
+            ]
+          : [],
+    [shownSpaces, me, visible, visibleGroups, botSections, t, locale],
+  );
+  usePublishSearchInbox(inboxSpaces, me !== null);
+  const snoozeNow = useSnoozeClock(
+    inboxSpaces.flatMap((space) => [...space.bots, ...space.groups]),
+  );
+  // Rows read only each space's sections; keeping the list while they are unchanged keeps the row
+  // renderer, so a new preview doesn't re-render every row.
+  const [keptSections, setKeptSections] = useState<Pick<InboxSpace, "id" | "botSections">[]>([]);
+  const spaceSections = retainInboxValue(
+    keptSections,
+    inboxSpaces.map(({ id, botSections }) => ({ id, botSections })),
+  );
+  if (spaceSections !== keptSections) setKeptSections(spaceSections);
+  const listData = useMemo((): InboxItem[] => {
+    // Only bot threads support importing shares; use the same rows for every target.
+    if (onShareSelect)
+      return spaceInboxItems(
+        inboxSpaces
+          .filter((space) => space.bots.length > 0)
+          .map((space) => ({ ...space, groups: [] })),
+        collapsed,
+        undefined,
+        snoozeNow,
+      );
+    // Pins sit above the list as tiles, as on desktop.
+    const otherSpaces = shownSpaces.filter((space) => space.id !== me?.spaceId);
+    const pinned: PinnedChat[] = [
+      ...[...visible, ...otherSpaces.flatMap((space) => space.bots)]
+        .filter((bot) => bot.pinned && !chatSnoozed(bot, snoozeNow))
+        .map((bot) => ({ kind: "bot" as const, bot })),
+      ...[...visibleGroups, ...otherSpaces.flatMap((space) => space.groups)]
+        .filter((group) => group.pinned && !chatSnoozed(group, snoozeNow))
+        .map((group) => ({ kind: "group" as const, group })),
+    ];
+    // A snoozed pin waits under Snoozed rather than in the tiles.
+    const sidebarSpaces = inboxSpaces.map((space) => ({
+      ...space,
+      bots: space.bots.filter((bot) => !bot.pinned || chatSnoozed(bot, snoozeNow)),
+      groups: space.groups.filter((group) => !group.pinned || chatSnoozed(group, snoozeNow)),
     }));
-  }
+    const items: InboxItem[] = spaceInboxItems(sidebarSpaces, collapsed, me?.spaceId, snoozeNow);
+    return pinned.length > 0 ? [{ type: "pinned", chats: pinned }, ...items] : items;
+  }, [
+    inboxSpaces,
+    collapsed,
+    me?.spaceId,
+    shownSpaces,
+    visible,
+    visibleGroups,
+    locale,
+    onShareSelect,
+    snoozeNow,
+  ]);
+  // The first chats the inbox lists open from a saved copy on their first tap.
+  useEffect(() => {
+    if (inboxLoaded.current && !onShareSelect) void preloadChats(inboxChats(listData));
+  }, [listData, onShareSelect]);
+  // Snoozed chats stay off the icon until they wake.
+  const badgeCount = me
+    ? unreadChatCount(
+        inboxSpaces.map((space) => ({
+          bots: space.bots.filter((bot) => !chatSnoozed(bot, snoozeNow)),
+          groups: space.groups.filter((group) => !chatSnoozed(group, snoozeNow)),
+        })),
+      )
+    : null;
+  useEffect(() => {
+    if (badgeCount === null || badgeLoad === null) return;
+    void syncInboxAppBadge(badgeCount, badgeLoad.generation);
+  }, [badgeCount, badgeLoad]);
+  const initials = accountDisplay(me ?? {}, t`You`).initial ?? "?";
+  const organizeSpace = organizeTarget
+    ? organizeTarget.spaceId === me?.spaceId
+      ? { bots, groups, botSections }
+      : spaces.find((space) => space.id === organizeTarget.spaceId)
+    : undefined;
+  const organizeChat = organizeTarget
+    ? organizeTarget.kind === "bot"
+      ? (organizeSpace?.bots.find((bot) => bot.id === organizeTarget.id) ?? organizeTarget.chat)
+      : (organizeSpace?.groups.find((group) => group.id === organizeTarget.id) ??
+        organizeTarget.chat)
+    : null;
+  const insets = useSafeAreaInsets();
+  const contentBottomInset = useContentBottomInset();
+  // An unfolded or tablet window keeps the inbox in a centred column.
+  const windowWidth = useWindowDimensions().width;
+  const { inboxWidth } = useSplitView();
+  const compactRows = embedded && inboxWidth < COMPACT_LIST_WIDTH;
+  const inboxInsets = { left: insets.left, right: embedded ? 0 : insets.right };
+  const inboxLayoutWidth = embedded ? inboxWidth : windowWidth;
+  const columnInsets = readableGutters(inboxLayoutWidth, inboxInsets);
+  // Liquid Glass uses the native bar: glass bar items and a native menu.
+  // The list beside a chat and the share picker have no navigation bar of their own.
+  const nativeHeader = iosAtLeast(26) && !embedded && !onShareSelect;
+  const showToolbar = nativeHeader && ready && hasSession;
+  const topBarInset = useTopBarInset();
+  const listRef = useRef<FlatList<InboxItem>>(null);
+  const jumpSignals = useSyncExternalStore(
+    mobileLogoAvatarActivity.subscribe,
+    useMemo(() => {
+      let previous: ReturnType<typeof inboxSignal>[] = [];
+      return () => {
+        const next = listData.map(inboxSignal);
+        if (
+          next.length !== previous.length ||
+          next.some(
+            (signal, index) =>
+              signal.unread !== previous[index]?.unread ||
+              signal.attention !== previous[index]?.attention,
+          )
+        )
+          previous = next;
+        return previous;
+      };
+    }, [listData]),
+  );
+  const jumpKeys = useMemo(() => listData.map(inboxItemKey), [listData]);
+  const unreadJump = useUnreadJumpPills({
+    signals: jumpSignals,
+    keys: jumpKeys,
+    listRef,
+    // The Liquid Glass header floats over the list; the older header sits above it.
+    topInset: nativeHeader ? topBarInset : 0,
+    bottomInset: contentBottomInset,
+  });
+  const router = useRouter();
+  const pathname = usePathname();
+  const openParams = useGlobalSearchParams<{ botId?: string; groupId?: string }>();
+  const selectedChatId =
+    pathname === "/thread"
+      ? (openParams.botId ?? null)
+      : pathname === "/group-thread"
+        ? (openParams.groupId ?? null)
+        : null;
+  // Beside the list, a chat replaces the open one instead of stacking on it.
+  const openChat = useCallback(
+    (href: Href) => {
+      if (!embedded) router.push(href);
+      else if (pathname === "/thread" || pathname === "/group-thread") router.replace(href);
+      else {
+        if (router.canDismiss()) router.dismissAll();
+        router.push(href);
+      }
+    },
+    [embedded, pathname, router],
+  );
+  // The share sheet's inbox picks a chat to share into; only the real inbox opens chats.
+  useEffect(
+    () => (onShareSelect ? undefined : onOpenChatFromInbox(openChat)),
+    [openChat, onShareSelect],
+  );
+  // Held from the tap, so a second tap while the unsent-message check runs starts nothing.
+  const signingInAgain = useRef(false);
+  const signInAgain = useCallback(async () => {
+    if (signingInAgain.current) return;
+    signingInAgain.current = true;
+    try {
+      // Signing out deletes the unsent queue, which an expired session is most likely to hold.
+      if (!(await confirmUnsentSendLoss("sign-out"))) return;
+      // A rejected session cannot sign out on the server; clearing it here is what matters.
+      await signOut().catch(() => undefined);
+      router.replace("/sign-in");
+    } finally {
+      signingInAgain.current = false;
+    }
+  }, [router]);
 
-  async function saveKey() {
-    if (!keyInput.trim()) return;
-    await SecureStore.setItemAsync(`rakazo-key-${state.settings.provider}`, keyInput.trim());
-    setKeyInput("");
-    setHasKey(true);
-    Alert.alert("Saved", "Your API key is saved on this phone only.");
+  const chooseInboxSpace = useCallback(
+    async (spaceId: string) => {
+      if (spaceActionRef.current.busy) return;
+      spaceActionRef.current.busy = true;
+      setSpaceBusy(true);
+      inboxRequestId.current += 1;
+      activityRequestId.current += 1;
+      clearActivity();
+      // Close a pane in another space before selection can change its request context.
+      onSelectSpace?.(spaceId);
+      try {
+        const refresh = async () => {
+          spaceActionRef.current.recoveryId = null;
+          setSpaceRecoveryId(null);
+          // A space seen before opens as it was saved; polling stays off until it is painted.
+          const saved = await loadSavedInbox().catch(() => null);
+          if (saved?.me.spaceId === spaceId) {
+            setBots(saved.bots);
+            setBotSections(saved.botSections);
+            setGroups(saved.groups);
+            setMe(saved.me);
+          }
+          spaceActionRef.current.busy = false;
+          await refreshBots();
+          await loadActivity();
+        };
+        const selected =
+          spaceActionRef.current.recoveryId === spaceId
+            ? await retryInboxSpaceFallback(spaceId, refresh)
+            : await selectInboxSpace(spaceId, refresh);
+        if (!selected) throw new Error(t`Could not switch spaces`);
+      } catch (err) {
+        const message = errorText(err, t`Could not switch spaces`);
+        setError(message);
+        Alert.alert(message, t`Try again.`);
+      } finally {
+        spaceActionRef.current.busy = false;
+        setSpaceBusy(false);
+      }
+    },
+    [refreshBots, loadActivity, onSelectSpace, t],
+  );
+
+  const deleteInboxSpace = useCallback(
+    async (space: InboxSpace) => {
+      if (
+        !canDeleteInboxSpace(space) ||
+        spaceActionRef.current.busy ||
+        spaceActionRef.current.recoveryId
+      )
+        return;
+      spaceActionRef.current.busy = true;
+      setSpaceBusy(true);
+      inboxRequestId.current += 1;
+      activityRequestId.current += 1;
+      try {
+        const recoveryId = await removeInboxSpace(space.id, async () => {
+          spaceActionRef.current.busy = false;
+          clearActivity();
+          await refreshBots();
+          await loadActivity();
+        });
+        if (recoveryId) {
+          spaceActionRef.current.recoveryId = recoveryId;
+          setSpaceRecoveryId(recoveryId);
+          setError(t`Could not switch spaces`);
+        }
+      } catch (err) {
+        Alert.alert(t`Could not delete space`, errorText(err, t`Try again.`));
+      } finally {
+        spaceActionRef.current.busy = false;
+        setSpaceBusy(false);
+      }
+    },
+    [refreshBots, loadActivity, t],
+  );
+
+  const confirmDeleteSpace = useCallback(
+    (space: InboxSpace) => {
+      if (
+        !canDeleteInboxSpace(space) ||
+        spaceActionRef.current.busy ||
+        spaceActionRef.current.recoveryId
+      )
+        return;
+      Alert.alert(deleteSpaceTitle(space), t`This removes the space for everyone.`, [
+        { text: t`Cancel`, style: "cancel" },
+        {
+          text: t`Delete`,
+          style: "destructive",
+          onPress: () => void deleteInboxSpace(space),
+        },
+      ]);
+    },
+    [deleteInboxSpace, t],
+  );
+
+  // A create screen counts as open from the tap until the route changes, so a second tap
+  // before the push lands opens nothing.
+  const openingCreate = useRef(false);
+  useEffect(() => {
+    openingCreate.current = false;
+  }, [pathname]);
+  const openCreate = useCallback(
+    (href: Href) => {
+      if (openingCreate.current || spaceActionRef.current.busy || spaceActionRef.current.recoveryId)
+        return;
+      openingCreate.current = true;
+      router.push(href);
+    },
+    [router],
+  );
+
+  const newBot = useCallback(
+    (spaceId?: string) =>
+      openCreate({
+        pathname: "/new-bot",
+        params: { avatarSet: me?.botAvatarSet, ...(spaceId ? { spaceId } : {}) },
+      }),
+    [me?.botAvatarSet, openCreate],
+  );
+
+  const runCreateAction = useCallback(
+    (action: CreateAction) => {
+      if (action === "bot") newBot();
+      else if (action === "section") {
+        if (Platform.OS === "ios" && spaces.length === 1) promptCreateSection();
+        else openCreate("/new-section");
+      } else openCreate(action === "group" ? "/new-group" : "/new-space");
+    },
+    [newBot, openCreate, promptCreateSection, spaces.length],
+  );
+
+  const workspaceApps = useMemo(() => enabledWorkspaceApps(me?.labs), [me?.labs]);
+  useInboxHeader({
+    nativeHeader,
+    ready,
+    hasSession,
+    activityMode,
+    toggleActivityMode,
+    runCreateAction,
+    workspaceApps,
+  });
+
+  const openBot = useCallback(
+    (bot: MobileBot | SpaceBot) => {
+      if (spaceActionRef.current.busy || spaceActionRef.current.recoveryId) return;
+      void openMobileSpace(bot.spaceId, () => {
+        if (onShareSelect) onShareSelect(bot);
+        else openChat({ pathname: "/thread", params: { botId: bot.id, name: bot.name } });
+      });
+    },
+    [openChat, onShareSelect],
+  );
+  const openGroup = useCallback(
+    (group: MobileGroup | SpaceGroup) => {
+      if (spaceActionRef.current.busy || spaceActionRef.current.recoveryId) return;
+      void openMobileSpace(group.spaceId, () =>
+        openChat({ pathname: "/group-thread", params: { groupId: group.id, name: group.name } }),
+      );
+    },
+    [openChat],
+  );
+  const organize = useCallback(
+    async (kind: "bot" | "group", chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup) => {
+      const requestId = ++organizeRequestId.current;
+      const generation = currentSessionGeneration();
+      const apiBase = currentApiBase();
+      const isCurrent = () =>
+        requestId === organizeRequestId.current &&
+        generation === currentSessionGeneration() &&
+        apiBase === currentApiBase();
+      let target: OrganizeTarget | null;
+      try {
+        target = await findOrganizeTarget(
+          kind,
+          chat,
+          { currentSpaceId: me?.spaceId, current: { bots, groups, botSections }, spaces },
+          isCurrent,
+        );
+      } catch (err) {
+        if (isCurrent()) Alert.alert(t`Could not load bots`, errorText(err, t`Try again.`));
+        return;
+      }
+      if (!target) return;
+      if (Platform.OS === "android") hapticImpact();
+      setOrganizeTarget(target);
+      void loadBots();
+    },
+    [bots, groups, botSections, spaces, me?.spaceId, loadBots, t],
+  );
+  const organizeBot = useCallback(
+    (bot: MobileBot | SpaceBot) => {
+      void organize("bot", bot);
+    },
+    [organize],
+  );
+  const organizeGroup = useCallback(
+    (group: MobileGroup | SpaceGroup) => {
+      void organize("group", group);
+    },
+    [organize],
+  );
+
+  const [avatarViewport] = useState(createAvatarViewport);
+  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ListViewToken[] }) =>
+    avatarViewport.update(viewableItems.map((token) => token.key)),
+  ).current;
+  const renderItem = useInboxRenderItem({
+    appearance,
+    botAction,
+    chooseInboxSpace,
+    confirmDeleteSpace,
+    createBotInSpace: newBot,
+    day,
+    now: snoozeNow,
+    deleteSection,
+    promptRenameSection,
+    editSectionFromMenu,
+    groupAction,
+    spaceId: me?.spaceId,
+    openBot,
+    openGroup,
+    organizeBot,
+    organizeFromMenu,
+    organizeGroup,
+    snoozeChat,
+    spaceBusy,
+    spaceRecoveryId,
+    sharing: !!onShareSelect,
+    spaces: spaceSections,
+    toggleCollapsed,
+  });
+
+  if (!ready) {
+    return (
+      <View style={[styles.screen, styles.centered]}>
+        <ActivityIndicator color={native.secondaryLabel} />
+      </View>
+    );
   }
+  if (!hasSession) return <Redirect href={returningUser ? explicitSignInRoute : "/sign-in"} />;
+  // With nothing to show, the failure takes the screen; over saved chats it stays one line.
+  // Headings of empty saved Spaces are not chats, so they do not hide the failure.
+  const showLoadFailure = Boolean(loadFailure) && inboxHasNoChats(listData);
+  const inlineError = error ?? (showLoadFailure ? null : (loadFailure?.message ?? null));
+
+  // Folds are saved per account, so wait for it before offering them.
+  const activityView = !onShareSelect && activityMode && Boolean(userId);
+  const showActivity = activityView && !showLoadFailure;
+  const showPins = !onShareSelect && !activityView && !showLoadFailure && hasPinnedPages;
+  const rows = activityView || showLoadFailure ? [] : listData;
+  const hasListHeader = Boolean(inlineError || spaceRecoveryId || showActivity || showPins);
+  const listHeader = (
+    <>
+      {inlineError ? <Text style={styles.error}>{inlineError}</Text> : null}
+      {spaceRecoveryId ? (
+        <Pressable
+          accessibilityRole="button"
+          disabled={spaceBusy}
+          onPress={() => void chooseInboxSpace(spaceRecoveryId)}
+          style={styles.recoveryAction}
+        >
+          <Text style={styles.spaceTitle}>{t`Try again.`}</Text>
+        </Pressable>
+      ) : null}
+      {showPins ? <PinnedPagesSection enabled /> : null}
+      {showActivity ? (
+        <ActivitySection
+          activity={activity}
+          status={activityStatus}
+          bots={visible}
+          groups={visibleGroups}
+          toggledSections={collapsed}
+          onToggleSection={toggleCollapsed}
+          openChat={openChat}
+          swipe={
+            SWIPE_ROWS
+              ? {
+                  botAction,
+                  groupAction,
+                  sections: botSections,
+                  onOrganize: organizeFromMenu,
+                  onEditSection: editSectionFromMenu,
+                  onSnooze: snoozeChat,
+                }
+              : undefined
+          }
+        />
+      ) : null}
+    </>
+  );
+  const listEmpty =
+    showLoadFailure && loadFailure ? (
+      <InboxErrorState
+        kind={loadFailure.kind}
+        message={loadFailure.message}
+        loading={inboxLoading && !refreshing}
+        onRetry={() => void refreshBots()}
+        onSignIn={() => void signInAgain()}
+      />
+    ) : activityView || !me || onShareSelect || creatingFirstBot ? undefined : (
+      <InboxNewBot onPress={() => newBot()} />
+    );
+  const listFooter = activityView ? undefined : (
+    <InboxListFooter
+      onNewBot={
+        !onShareSelect && !showLoadFailure && !creatingFirstBot && inboxNeedsCreateHint(listData)
+          ? () => newBot()
+          : undefined
+      }
+      archivedCount={onShareSelect ? 0 : archivedCount}
+    />
+  );
+  const refreshInbox = async () => void (await Promise.all([refreshBots(), loadActivity()]));
 
   return (
-    <SafeAreaView style={styles.root}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Rakazo</Text>
-        <Text style={styles.subtitle}>Local · on this phone</Text>
-        <View style={{ flex: 1 }} />
-        <Pressable style={styles.headerBtn} onPress={newAgent}>
-          <Text style={styles.headerBtnText}>+ Agent</Text>
-        </Pressable>
-        <Pressable style={styles.headerBtn} onPress={() => setShowSettings(true)}>
-          <Text style={styles.headerBtnText}>Settings</Text>
-        </Pressable>
-      </View>
-
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.agentBar}>
-        {state.agents.map((a) => (
-          <Pressable
-            key={a.id}
-            onPress={() => patch((s) => ({ ...s, activeId: a.id }))}
-            style={[styles.chip, a.id === agent.id && styles.chipActive]}
-          >
-            <Text style={[styles.chipText, a.id === agent.id && styles.chipTextActive]}>{a.name}</Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <FlatList
-          ref={listRef}
-          data={agent.messages}
-          keyExtractor={(m) => m.id}
-          contentContainerStyle={{ padding: 16, gap: 10 }}
-          onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
-          ListEmptyComponent={
-            <Text style={styles.empty}>
-              {hasKey
-                ? "Say something to your agent. Chats save on this phone only."
-                : "First add your own API key in Settings (Gemini or any OpenAI-compatible API). Everything saves on this phone only — no server, no sign-in."}
-            </Text>
-          }
-          renderItem={({ item }) => (
-            <View style={[styles.bubble, item.role === "user" ? styles.user : styles.bot]}>
-              <Text style={styles.bubbleText}>{item.text}</Text>
-            </View>
-          )}
+    <View style={styles.screen}>
+      {showToolbar ? <InboxToolbar /> : null}
+      {nativeHeader || onShareSelect ? null : (
+        <InboxHeader
+          embedded={embedded}
+          initials={initials}
+          activityMode={activityMode}
+          toggleActivityMode={toggleActivityMode}
+          runCreateAction={runCreateAction}
+          columnInsets={columnInsets}
+          workspaceApps={workspaceApps}
         />
-        {busy ? <ActivityIndicator color="#ff7a1a" style={{ padding: 8 }} /> : null}
-        <View style={styles.composer}>
-          <TextInput
-            style={styles.input}
-            value={input}
-            onChangeText={setInput}
-            placeholder="Message your agent…"
-            placeholderTextColor="#8a8a8a"
-            multiline
-          />
-          <Pressable style={styles.send} onPress={send} disabled={busy}>
-            <Text style={styles.sendText}>Send</Text>
-          </Pressable>
-        </View>
-      </KeyboardAvoidingView>
+      )}
 
-      <Modal visible={showSettings} animationType="slide" onRequestClose={() => setShowSettings(false)}>
-        <SafeAreaView style={styles.root}>
-          <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }}>
-            <Text style={styles.title}>Settings</Text>
-            <Text style={styles.note}>
-              Everything is saved on this phone. The app does not connect to any Rakazo server.
-              Your key goes only to the provider you choose.
-            </Text>
-            <Text style={styles.label}>Provider</Text>
-            <View style={{ flexDirection: "row", gap: 10 }}>
-              {(["gemini", "openai-compatible"] as Provider[]).map((p) => (
-                <Pressable
-                  key={p}
-                  style={[styles.chip, state.settings.provider === p && styles.chipActive]}
-                  onPress={() =>
-                    patch((s) => ({
-                      ...s,
-                      settings: {
-                        ...s.settings,
-                        provider: p,
-                        model: p === "gemini" ? "gemini-2.5-flash" : "gpt-4o-mini",
-                      },
-                    }))
+      <SelectedChatContext.Provider value={embedded ? selectedChatId : null}>
+        <CompactRowsContext.Provider value={compactRows}>
+          <View style={styles.listArea}>
+            <AvatarViewportScope viewport={avatarViewport}>
+              {/* iOS shows the inbox as one native list; other platforms keep the FlatList. */}
+              {SWIPE_ROWS ? (
+                <NativeInboxList<InboxItem>
+                  data={rows}
+                  keyExtractor={inboxItemKey}
+                  renderItem={renderItem}
+                  isNativeRow={(item) =>
+                    item.type === "heading" ||
+                    (!onShareSelect && (item.type === "bot" || item.type === "group"))
                   }
-                >
-                  <Text style={[styles.chipText, state.settings.provider === p && styles.chipTextActive]}>
-                    {p === "gemini" ? "Gemini" : "OpenAI-compatible"}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-            <Text style={styles.label}>Your API key {hasKey ? "(saved on this phone)" : ""}</Text>
-            <TextInput
-              style={styles.field}
-              value={keyInput}
-              onChangeText={setKeyInput}
-              placeholder={hasKey ? "Paste a new key to replace it" : "Paste your API key"}
-              placeholderTextColor="#8a8a8a"
-              autoCapitalize="none"
-              autoCorrect={false}
-              secureTextEntry
-            />
-            <Pressable style={styles.send} onPress={saveKey}>
-              <Text style={styles.sendText}>Save key on this phone</Text>
-            </Pressable>
-            <Text style={styles.label}>Model</Text>
-            <TextInput
-              style={styles.field}
-              value={state.settings.model}
-              onChangeText={(model) => patch((s) => ({ ...s, settings: { ...s.settings, model } }))}
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            {state.settings.provider === "openai-compatible" ? (
-              <>
-                <Text style={styles.label}>API base URL</Text>
-                <TextInput
-                  style={styles.field}
-                  value={state.settings.baseUrl}
-                  onChangeText={(baseUrl) =>
-                    patch((s) => ({ ...s, settings: { ...s.settings, baseUrl } }))
-                  }
-                  autoCapitalize="none"
-                  autoCorrect={false}
+                  header={hasListHeader ? listHeader : null}
+                  empty={listEmpty}
+                  footer={listFooter}
+                  sideInsets={inboxInsets}
+                  width={inboxLayoutWidth}
+                  avatarViewport={avatarViewport}
+                  onRefresh={refreshInbox}
+                  signals={jumpSignals}
+                  showJumpPills={!onShareSelect && !refreshing && !inboxHasNoChats(rows)}
+                  bottomBar={showToolbar ? INBOX_TOOLBAR_ROOM : 0}
                 />
-              </>
-            ) : null}
-            <Text style={styles.label}>Agent name</Text>
-            <TextInput
-              style={styles.field}
-              value={agent.name}
-              onChangeText={(name) =>
-                patch((s) => ({
-                  ...s,
-                  agents: s.agents.map((a) => (a.id === agent.id ? { ...a, name } : a)),
-                }))
-              }
-            />
-            <Text style={styles.label}>Agent instructions</Text>
-            <TextInput
-              style={[styles.field, { minHeight: 90, textAlignVertical: "top" }]}
-              value={agent.prompt}
-              multiline
-              onChangeText={(prompt) =>
-                patch((s) => ({
-                  ...s,
-                  agents: s.agents.map((a) => (a.id === agent.id ? { ...a, prompt } : a)),
-                }))
-              }
-            />
-            <Pressable
-              style={styles.danger}
-              onPress={() =>
-                patch((s) => ({
-                  ...s,
-                  agents: s.agents.map((a) => (a.id === agent.id ? { ...a, messages: [] } : a)),
-                }))
-              }
-            >
-              <Text style={styles.sendText}>Clear this chat (on this phone)</Text>
-            </Pressable>
-            <Text style={styles.note}>
-              Not in local mode: the sandbox computer, routines that run while the app is closed,
-              and mail/calendar sync — those truly need a server, so they are left out instead of
-              faked.
-            </Text>
-            <Pressable style={styles.send} onPress={() => setShowSettings(false)}>
-              <Text style={styles.sendText}>Done</Text>
-            </Pressable>
-          </ScrollView>
-        </SafeAreaView>
-      </Modal>
-    </SafeAreaView>
+              ) : (
+                <FlatList<InboxItem>
+                  ref={listRef}
+                  {...unreadJump.listProps}
+                  style={{ flex: 1 }}
+                  // Rows scrolled out of view freeze their avatars until they come back.
+                  onViewableItemsChanged={onViewableItemsChanged}
+                  viewabilityConfig={AVATAR_VIEWABILITY}
+                  data={rows}
+                  keyExtractor={inboxItemKey}
+                  keyboardDismissMode="interactive"
+                  keyboardShouldPersistTaps="handled"
+                  indicatorStyle={appearance === "dark" ? "white" : "black"}
+                  contentContainerStyle={[
+                    styles.list,
+                    { paddingLeft: columnInsets.left, paddingRight: columnInsets.right },
+                  ]}
+                  contentInsetAdjustmentBehavior="automatic"
+                  refreshControl={
+                    <RefreshControl
+                      refreshing={refreshing}
+                      onRefresh={() => {
+                        void refreshBots();
+                        void loadActivity();
+                      }}
+                      tintColor={native.secondaryLabel}
+                      colors={[tokens.mutedForeground]}
+                      progressBackgroundColor={tokens.muted}
+                    />
+                  }
+                  ListHeaderComponent={listHeader}
+                  ListEmptyComponent={listEmpty}
+                  ListFooterComponent={listFooter}
+                  renderItem={renderItem}
+                />
+              )}
+            </AvatarViewportScope>
+            {SWIPE_ROWS || onShareSelect || refreshing || inboxHasNoChats(rows)
+              ? null
+              : unreadJump.overlay}
+          </View>
+        </CompactRowsContext.Provider>
+      </SelectedChatContext.Provider>
+      {/* Keep Settings available even if the account details haven't loaded. */}
+      {embedded && !onShareSelect ? <InboxFooter columnInsets={columnInsets} /> : null}
+      {organizeChat && organizeTarget ? (
+        <BotOrganizeModal
+          bot={organizeChat}
+          sections={organizeSpace?.botSections ?? organizeTarget.sections}
+          onClose={() => {
+            organizeRequestId.current += 1;
+            setOrganizeTarget(null);
+          }}
+          onUpdate={(update) => updateChat(organizeTarget.kind, organizeChat, update)}
+          snoozed={chatSnoozed(organizeChat, Date.now())}
+          onSnooze={async (until) => snoozeChat(organizeTarget.kind, organizeChat, until)}
+          onCreateSection={(name) =>
+            createSection(organizeTarget.kind, organizeChat.id, name, organizeTarget.spaceId)
+          }
+          onRenameSection={(sectionId, name) =>
+            renameSection(sectionId, name, organizeTarget.spaceId)
+          }
+          onDeleteSection={async (sectionId) => {
+            await chatRpc(organizeTarget.spaceId, "botSections/remove", { sectionId });
+            await loadBots();
+          }}
+        />
+      ) : null}
+    </View>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#0b0b0f" },
-  header: { flexDirection: "row", alignItems: "center", padding: 16, gap: 8 },
-  title: { color: "#fff", fontSize: 24, fontWeight: "800" },
-  subtitle: { color: "#9a9aa3", fontSize: 12 },
-  headerBtn: { backgroundColor: "#1c1c22", borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
-  headerBtnText: { color: "#fff", fontWeight: "700" },
-  agentBar: { maxHeight: 48, paddingHorizontal: 12 },
-  chip: { backgroundColor: "#1c1c22", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, marginRight: 8, height: 36 },
-  chipActive: { backgroundColor: "#ff7a1a" },
-  chipText: { color: "#cfcfd6", fontWeight: "700" },
-  chipTextActive: { color: "#111" },
-  empty: { color: "#9a9aa3", fontSize: 15, lineHeight: 22, paddingTop: 40 },
-  bubble: { maxWidth: "88%", borderRadius: 18, padding: 12 },
-  user: { alignSelf: "flex-end", backgroundColor: "#ff7a1a" },
-  bot: { alignSelf: "flex-start", backgroundColor: "#1c1c22" },
-  bubbleText: { color: "#fff", fontSize: 16, lineHeight: 22 },
-  composer: { flexDirection: "row", gap: 10, padding: 12, alignItems: "flex-end" },
-  input: {
-    flex: 1, backgroundColor: "#1c1c22", color: "#fff", borderRadius: 18,
-    paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, maxHeight: 120,
-  },
-  send: { backgroundColor: "#ff7a1a", borderRadius: 999, paddingHorizontal: 18, paddingVertical: 12, alignItems: "center" },
-  sendText: { color: "#111", fontWeight: "800", fontSize: 15 },
-  label: { color: "#fff", fontWeight: "700", fontSize: 15 },
-  note: { color: "#9a9aa3", lineHeight: 20 },
-  field: { backgroundColor: "#1c1c22", color: "#fff", borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16 },
-  danger: { backgroundColor: "#3a1d1d", borderRadius: 999, paddingHorizontal: 18, paddingVertical: 12, alignItems: "center" },
-});
